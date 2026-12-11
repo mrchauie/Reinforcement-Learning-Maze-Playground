@@ -1,0 +1,1167 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Reinforcement Learning Grid World Playground</title>
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Chart.js for training metrics -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <!-- FontAwesome Icons -->
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <!-- Inter Font -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'sans-serif'],
+          },
+          colors: {
+            brand: {
+              50: '#eef2ff',
+              100: '#e0e7ff',
+              500: '#6366f1',
+              600: '#4f46e5',
+              700: '#4338ca',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <style>
+    /* Custom scrollbars */
+    ::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    ::-webkit-scrollbar-track {
+      background: #1e293b;
+    }
+    ::-webkit-scrollbar-thumb {
+      background: #475569;
+      border-radius: 3px;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: #64748b;
+    }
+    
+    /* Grid cell animations and visual indicators */
+    .cell-transition {
+      transition: background-color 0.15s ease, border-color 0.15s ease;
+    }
+    .agent-pulse {
+      animation: pulse 1.5s infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.08); opacity: 0.9; }
+    }
+
+    /* Policy trajectory glow line effect */
+    .path-glow {
+      filter: drop-shadow(0 0 6px rgba(52, 211, 153, 0.8));
+    }
+  </style>
+</head>
+<body class="bg-slate-900 text-slate-100 font-sans min-h-screen flex flex-col antialiased selection:bg-brand-500 selection:text-white">
+
+  <!-- Header -->
+  <header class="bg-slate-800/80 backdrop-blur border-b border-slate-700/60 sticky top-0 z-30 px-4 py-3 flex items-center justify-between">
+    <div class="flex items-center space-x-3">
+      <div class="p-2 bg-brand-600 rounded-lg text-white">
+        <i class="fa-solid fa-brain text-xl"></i>
+      </div>
+      <div>
+        <h1 class="font-bold text-lg leading-none tracking-tight">RL Maze Explorer</h1>
+        <p class="text-xs text-slate-400 mt-0.5">Interactive Q-Learning & SARSA Visualizer</p>
+      </div>
+    </div>
+    
+    <div class="flex items-center space-x-2">
+      <button id="btn-guide" class="px-3 py-1.5 text-xs font-medium bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-md transition flex items-center gap-1.5">
+        <i class="fa-solid fa-graduation-cap"></i> RL Primer
+      </button>
+      <a href="https://en.wikipedia.org/wiki/Q-learning" target="_blank" rel="noreferrer" class="px-3 py-1.5 text-xs font-medium bg-slate-700/50 hover:bg-slate-700 text-slate-400 hover:text-slate-200 rounded-md transition flex items-center gap-1.5">
+        <i class="fa-solid fa-book"></i> Docs
+      </a>
+    </div>
+  </header>
+
+  <!-- Main Container -->
+  <main class="flex-1 p-4 max-w-[1600px] w-full mx-auto grid grid-cols-1 lg:grid-cols-12 gap-4">
+
+    <!-- Left Column: Controls & RL Settings (4 cols) -->
+    <section class="lg:col-span-4 flex flex-col space-y-4">
+      
+      <!-- Preset & Grid Config Card -->
+      <div class="bg-slate-800 border border-slate-700/60 rounded-xl p-4 shadow-sm">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-2">
+          <i class="fa-solid fa-sliders text-brand-500"></i> Environment Setup
+        </h2>
+        
+        <div class="grid grid-cols-2 gap-3 mb-3">
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Grid Size</label>
+            <select id="grid-size" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none">
+              <option value="5">5 x 5 (Fast)</option>
+              <option value="8" selected>8 x 8 (Balanced)</option>
+              <option value="10">10 x 10 (Large)</option>
+              <option value="12">12 x 12 (Complex)</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-xs font-medium text-slate-300 mb-1">Presets</label>
+            <select id="preset-select" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-xs focus:ring-2 focus:ring-brand-500 focus:outline-none">
+              <option value="simple">Simple Maze</option>
+              <option value="trap_room" selected>Trap Alley</option>
+              <option value="labyrinth">Labyrinth</option>
+              <option value="empty">Empty Grid</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Mode Editor Selector -->
+        <div>
+          <label class="block text-xs font-medium text-slate-300 mb-1.5">Interactive Paint Mode</label>
+          <div class="grid grid-cols-4 gap-1.5 bg-slate-900 p-1 rounded-lg border border-slate-700/80">
+            <button data-tool="start" class="tool-btn px-2 py-1.5 text-xs rounded font-medium flex flex-col items-center gap-1 hover:bg-slate-800 transition active bg-slate-800 text-emerald-400 border border-emerald-500/30">
+              <i class="fa-solid fa-location-dot"></i> Start
+            </button>
+            <button data-tool="goal" class="tool-btn px-2 py-1.5 text-xs rounded font-medium flex flex-col items-center gap-1 hover:bg-slate-800 transition text-amber-400">
+              <i class="fa-solid fa-trophy"></i> Goal
+            </button>
+            <button data-tool="wall" class="tool-btn px-2 py-1.5 text-xs rounded font-medium flex flex-col items-center gap-1 hover:bg-slate-800 transition text-slate-400">
+              <i class="fa-solid fa-square"></i> Wall
+            </button>
+            <button data-tool="trap" class="tool-btn px-2 py-1.5 text-xs rounded font-medium flex flex-col items-center gap-1 hover:bg-slate-800 transition text-rose-400">
+              <i class="fa-solid fa-skull"></i> Trap
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Hyperparameters & Algorithm Card -->
+      <div class="bg-slate-800 border border-slate-700/60 rounded-xl p-4 shadow-sm flex-1 flex flex-col justify-between">
+        <div>
+          <div class="flex justify-between items-center mb-3">
+            <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-2">
+              <i class="fa-solid fa-gear text-brand-500"></i> Hyperparameters
+            </h2>
+            <select id="algorithm-select" class="bg-slate-900 border border-slate-700 rounded px-2 py-0.5 text-xs font-semibold text-brand-500">
+              <option value="qlearning">Q-Learning (Off-Policy)</option>
+              <option value="sarsa">SARSA (On-Policy)</option>
+            </select>
+          </div>
+
+          <div class="space-y-3">
+            <!-- Learning Rate (Alpha) -->
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-slate-300 font-medium">Learning Rate (&alpha;)</span>
+                <span id="val-alpha" class="text-slate-400 font-mono">0.10</span>
+              </div>
+              <input type="range" id="param-alpha" min="0.01" max="1.0" step="0.01" value="0.10" class="w-full accent-brand-500 bg-slate-700 h-1.5 rounded-lg appearance-none cursor-pointer">
+              <p class="text-[10px] text-slate-500 mt-0.5">How strongly new Q-values override old ones.</p>
+            </div>
+
+            <!-- Discount Factor (Gamma) -->
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-slate-300 font-medium">Discount Factor (&gamma;)</span>
+                <span id="val-gamma" class="text-slate-400 font-mono">0.95</span>
+              </div>
+              <input type="range" id="param-gamma" min="0.1" max="0.99" step="0.01" value="0.95" class="w-full accent-brand-500 bg-slate-700 h-1.5 rounded-lg appearance-none cursor-pointer">
+              <p class="text-[10px] text-slate-500 mt-0.5">Importance of future rewards vs immediate rewards.</p>
+            </div>
+
+            <!-- Exploration Rate (Epsilon) -->
+            <div>
+              <div class="flex justify-between text-xs mb-1">
+                <span class="text-slate-300 font-medium">Exploration (&epsilon;)</span>
+                <span id="val-epsilon" class="text-slate-400 font-mono">0.20</span>
+              </div>
+              <input type="range" id="param-epsilon" min="0.0" max="1.0" step="0.01" value="0.20" class="w-full accent-brand-500 bg-slate-700 h-1.5 rounded-lg appearance-none cursor-pointer">
+              <div class="flex items-center justify-between mt-1">
+                <label class="flex items-center text-[11px] text-slate-400 cursor-pointer">
+                  <input type="checkbox" id="param-decay" class="rounded bg-slate-900 border-slate-700 text-brand-600 focus:ring-0 mr-1.5" checked>
+                  Enable Decay (&epsilon; &times; 0.995)
+                </label>
+              </div>
+            </div>
+
+            <!-- Custom Rewards Accordion/Settings -->
+            <div class="pt-2 border-t border-slate-700/60">
+              <button id="toggle-rewards" class="text-xs text-slate-400 hover:text-slate-200 flex items-center justify-between w-full">
+                <span class="font-medium"><i class="fa-solid fa-coins text-amber-500/80 mr-1"></i> Reward Structure</span>
+                <i class="fa-solid fa-chevron-down transition-transform" id="rewards-chevron"></i>
+              </button>
+              
+              <div id="rewards-panel" class="hidden grid grid-cols-3 gap-2 mt-2">
+                <div>
+                  <label class="block text-[10px] text-slate-400">Goal</label>
+                  <input type="number" id="reward-goal" value="10" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs font-mono text-emerald-400">
+                </div>
+                <div>
+                  <label class="block text-[10px] text-slate-400">Step</label>
+                  <input type="number" id="reward-step" value="-0.1" step="0.1" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs font-mono text-slate-300">
+                </div>
+                <div>
+                  <label class="block text-[10px] text-slate-400">Trap</label>
+                  <input type="number" id="reward-trap" value="-10" class="w-full bg-slate-900 border border-slate-700 rounded px-1.5 py-1 text-xs font-mono text-rose-400">
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Simulation Speed -->
+        <div class="mt-4 pt-3 border-t border-slate-700/60">
+          <div class="flex justify-between text-xs mb-1">
+            <span class="text-slate-300 font-medium"><i class="fa-solid fa-gauge-high text-brand-500 mr-1"></i> Speed</span>
+            <span id="val-speed" class="text-slate-400 font-mono">Normal (50ms)</span>
+          </div>
+          <input type="range" id="param-speed" min="1" max="100" value="50" class="w-full accent-brand-500 bg-slate-700 h-1.5 rounded-lg appearance-none cursor-pointer">
+        </div>
+      </div>
+
+    </section>
+
+    <!-- Center Column: Visual Grid World & Execution Controls (5 cols) -->
+    <section class="lg:col-span-5 flex flex-col space-y-4">
+      
+      <!-- Top Action Controls -->
+      <div class="bg-slate-800 border border-slate-700/60 rounded-xl p-3 shadow-sm flex items-center justify-between gap-2 flex-wrap">
+        <div class="flex items-center gap-1.5">
+          <button id="btn-play" class="px-3.5 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-xs font-semibold flex items-center gap-1.5 shadow-md shadow-brand-600/20 transition">
+            <i class="fa-solid fa-play" id="icon-play"></i> <span id="text-play">Train</span>
+          </button>
+          <button id="btn-step" class="px-3 py-2 bg-slate-700 hover:bg-slate-600 text-slate-200 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition">
+            <i class="fa-solid fa-forward-step"></i> Step
+          </button>
+          <button id="btn-fast" class="px-3 py-2 bg-indigo-900/60 hover:bg-indigo-800 text-indigo-300 border border-indigo-700/50 rounded-lg text-xs font-semibold flex items-center gap-1.5 transition">
+            <i class="fa-solid fa-bolt"></i> +100 Ep
+          </button>
+        </div>
+
+        <div class="flex items-center gap-1.5">
+          <button id="btn-reset-q" class="px-2.5 py-2 bg-slate-700/50 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition" title="Reset Q-Values only">
+            <i class="fa-solid fa-rotate-left"></i> Reset Q
+          </button>
+          <button id="btn-clear-board" class="px-2.5 py-2 bg-slate-700/50 hover:bg-slate-700 text-slate-300 rounded-lg text-xs font-medium transition" title="Clear Walls & Traps">
+            <i class="fa-solid fa-trash-can"></i> Clear
+          </button>
+        </div>
+      </div>
+
+      <!-- Grid Display Box -->
+      <div class="bg-slate-800 border border-slate-700/60 rounded-xl p-4 shadow-sm flex flex-col items-center justify-center flex-1 relative overflow-hidden min-h-[420px]">
+        
+        <!-- Overlay Layer & Arrow Mode Controls -->
+        <div class="absolute top-3 right-3 z-10 flex flex-wrap items-center gap-1.5 bg-slate-900/90 backdrop-blur rounded-lg p-1 border border-slate-700/80 text-[11px]">
+          <select id="arrow-display-mode" class="bg-slate-800 text-slate-200 font-medium px-2 py-1 rounded border border-slate-700 focus:outline-none cursor-pointer">
+            <option value="best_glow" selected>⭐ Best Action (Glow)</option>
+            <option value="all_q">🧭 All 4 Q-Arrows</option>
+            <option value="path_only">🛤️ Policy Path Line</option>
+            <option value="none">🚫 No Arrows</option>
+          </select>
+          <button id="view-mode-heatmap" class="px-2 py-1 rounded text-slate-400 hover:text-slate-200 font-medium transition" title="Toggle background Q-heatmap overlay">
+            <i class="fa-solid fa-fire text-amber-500 mr-1"></i> Heatmap
+          </button>
+        </div>
+
+        <!-- Dynamic Grid Container -->
+        <div class="w-full flex items-center justify-center flex-1 p-2 relative">
+          <!-- Canvas for Policy Path Trajectory Overlay -->
+          <canvas id="path-canvas" class="absolute pointer-events-none z-20 path-glow"></canvas>
+
+          <div id="grid-container" class="grid gap-1 p-2 bg-slate-950 rounded-xl border border-slate-800 shadow-inner box-border relative z-0">
+            <!-- Dynamically populated JS cells -->
+          </div>
+        </div>
+
+        <!-- Legend Bar -->
+        <div class="mt-4 flex flex-wrap items-center justify-center gap-4 text-xs text-slate-400">
+          <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-emerald-500 inline-block"></span> Agent</div>
+          <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-amber-400 inline-block"></span> Goal</div>
+          <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-slate-700 inline-block"></span> Wall</div>
+          <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-sm bg-rose-500 inline-block"></span> Trap</div>
+          <div class="flex items-center gap-1.5"><span class="w-3 h-3 rounded-full bg-amber-400 border border-amber-300 shadow-sm inline-block"></span> Best Action</div>
+        </div>
+      </div>
+
+      <!-- Hover Cell Inspector -->
+      <div id="cell-inspector" class="bg-slate-800 border border-slate-700/60 rounded-xl p-3 shadow-sm flex items-center justify-between text-xs">
+        <div class="flex items-center gap-2">
+          <i class="fa-solid fa-magnifying-glass text-brand-500"></i>
+          <span class="text-slate-400">Hover cell to inspect Q-values:</span>
+          <span id="inspect-coord" class="font-mono text-slate-200 font-semibold">( - , - )</span>
+        </div>
+        <div class="flex items-center gap-3 font-mono text-[11px]" id="inspect-q-values">
+          <span class="text-slate-500">Up: -</span>
+          <span class="text-slate-500">Right: -</span>
+          <span class="text-slate-500">Down: -</span>
+          <span class="text-slate-500">Left: -</span>
+        </div>
+      </div>
+
+    </section>
+
+    <!-- Right Column: Training Analytics & Metrics (3 cols) -->
+    <section class="lg:col-span-3 flex flex-col space-y-4">
+      
+      <!-- Real-time Stats Cards -->
+      <div class="grid grid-cols-2 gap-3">
+        <div class="bg-slate-800 border border-slate-700/60 rounded-xl p-3 text-center">
+          <span class="text-[11px] font-medium text-slate-400 uppercase tracking-wider block">Episodes</span>
+          <span id="stat-episodes" class="text-2xl font-extrabold text-white font-mono mt-0.5 block">0</span>
+        </div>
+        <div class="bg-slate-800 border border-slate-700/60 rounded-xl p-3 text-center">
+          <span class="text-[11px] font-medium text-slate-400 uppercase tracking-wider block">Win Rate (50 ep)</span>
+          <span id="stat-winrate" class="text-2xl font-extrabold text-emerald-400 font-mono mt-0.5 block">0%</span>
+        </div>
+        <div class="bg-slate-800 border border-slate-700/60 rounded-xl p-3 text-center">
+          <span class="text-[11px] font-medium text-slate-400 uppercase tracking-wider block">Curr Episode Steps</span>
+          <span id="stat-steps" class="text-xl font-bold text-slate-200 font-mono mt-0.5 block">0</span>
+        </div>
+        <div class="bg-slate-800 border border-slate-700/60 rounded-xl p-3 text-center">
+          <span class="text-[11px] font-medium text-slate-400 uppercase tracking-wider block">Last Reward</span>
+          <span id="stat-reward" class="text-xl font-bold text-amber-400 font-mono mt-0.5 block">0.0</span>
+        </div>
+      </div>
+
+      <!-- Charts Box -->
+      <div class="bg-slate-800 border border-slate-700/60 rounded-xl p-4 shadow-sm flex-1 flex flex-col justify-between">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400 mb-2 flex items-center gap-2">
+          <i class="fa-solid fa-chart-line text-brand-500"></i> Learning Convergence
+        </h2>
+        
+        <!-- Reward History Chart -->
+        <div class="h-36 w-full relative mb-3">
+          <canvas id="chart-rewards"></canvas>
+        </div>
+
+        <!-- Steps History Chart -->
+        <div class="h-36 w-full relative">
+          <canvas id="chart-steps"></canvas>
+        </div>
+      </div>
+
+    </section>
+
+  </main>
+
+  <!-- Interactive Explanation Modal / Guide -->
+  <div id="guide-modal" class="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 hidden">
+    <div class="bg-slate-800 border border-slate-700 rounded-2xl max-w-2xl w-full p-6 shadow-2xl overflow-y-auto max-h-[90vh]">
+      <div class="flex justify-between items-center mb-4 pb-3 border-b border-slate-700">
+        <h3 class="text-lg font-bold text-white flex items-center gap-2">
+          <i class="fa-solid fa-brain text-brand-500"></i> Reinforcement Learning Primer
+        </h3>
+        <button id="btn-close-modal" class="text-slate-400 hover:text-white p-1 rounded-lg">
+          <i class="fa-solid fa-xmark text-lg"></i>
+        </button>
+      </div>
+
+      <div class="space-y-4 text-sm text-slate-300 leading-relaxed">
+        <div>
+          <h4 class="font-semibold text-white text-base mb-1">What is Reinforcement Learning?</h4>
+          <p>Reinforcement Learning (RL) is a machine learning paradigm where an <strong>Agent</strong> learns to navigate an <strong>Environment</strong> by trial and error, taking <strong>Actions</strong> to maximize cumulative <strong>Rewards</strong>.</p>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3 bg-slate-900 p-3 rounded-xl border border-slate-700/80 text-xs">
+          <div>
+            <span class="font-bold text-emerald-400">State (S):</span>
+            <p class="text-slate-400">The current grid cell coordinates (r, c) of the agent.</p>
+          </div>
+          <div>
+            <span class="font-bold text-amber-400">Action (A):</span>
+            <p class="text-slate-400">Movement direction: Up, Down, Left, or Right.</p>
+          </div>
+          <div>
+            <span class="font-bold text-brand-400">Reward (R):</span>
+            <p class="text-slate-400">Feedback: +10 for Goal, -10 for Trap, -0.1 step penalty.</p>
+          </div>
+          <div>
+            <span class="font-bold text-purple-400">Q-Table Q(s,a):</span>
+            <p class="text-slate-400">A look-up memory storing expected future rewards for taking action a in state s.</p>
+          </div>
+        </div>
+
+        <div>
+          <h4 class="font-semibold text-white mb-1">Q-Learning Update Rule</h4>
+          <div class="bg-slate-950 font-mono text-xs text-brand-300 p-3 rounded-lg border border-brand-500/30 overflow-x-auto">
+            Q(s, a) &larr; Q(s, a) + &alpha; &times; [ R + &gamma; &times; max Q(s', a') - Q(s, a) ]
+          </div>
+          <ul class="list-disc list-inside mt-2 text-xs space-y-1 text-slate-400">
+            <li><strong>&alpha; (Learning Rate):</strong> Controls how rapidly new feedback replaces old estimations.</li>
+            <li><strong>&gamma; (Discount Factor):</strong> Values immediate rewards higher than far-future rewards.</li>
+            <li><strong>&epsilon; (Exploration):</strong> Chance to take a random move instead of picking the best known move (&epsilon;-greedy policy).</li>
+          </ul>
+        </div>
+      </div>
+
+      <div class="mt-6 text-right">
+        <button id="btn-modal-gotit" class="px-5 py-2 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-xs font-semibold shadow-lg shadow-brand-600/30">
+          Got it, let's explore!
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- JavaScript Logic -->
+  <script>
+    // Global Chart Instances
+    let chartRewardsInstance = null;
+    let chartStepsInstance = null;
+
+    // --- APP STATE & RL ENVIRONMENT ---
+    const STATE = {
+      gridSize: 8,
+      grid: [], // 2D array: 0=empty, 1=wall, 2=trap, 3=start, 4=goal
+      startPos: { r: 0, c: 0 },
+      goalPos: { r: 7, c: 7 },
+      agentPos: { r: 0, c: 0 },
+      
+      // RL Parameters
+      alpha: 0.1,
+      gamma: 0.95,
+      epsilon: 0.20,
+      decayEnabled: true,
+      algorithm: 'qlearning',
+      speedMs: 50,
+      
+      // Rewards
+      rewards: {
+        goal: 10,
+        step: -0.1,
+        trap: -10
+      },
+
+      // Q-Table structure: qTable[r][c] = [Q_up, Q_right, Q_down, Q_left]
+      qTable: [],
+
+      // Control states
+      isRunning: false,
+      activeTool: 'start', // 'start', 'goal', 'wall', 'trap'
+      arrowDisplayMode: 'best_glow', // 'best_glow', 'all_q', 'path_only', 'none'
+      showHeatmap: false,
+      intervalId: null,
+
+      // Stats
+      episodes: 0,
+      currentEpisodeSteps: 0,
+      currentEpisodeReward: 0,
+      recentWins: [], // boolean history for winrate calculation
+      rewardHistory: [],
+      stepsHistory: []
+    };
+
+    // Actions: 0: Up, 1: Right, 2: Down, 3: Left
+    const ACTIONS = [
+      { dr: -1, dc: 0, symbol: '↑', name: 'Up', angle: 0 },
+      { dr: 0, dc: 1, symbol: '→', name: 'Right', angle: 90 },
+      { dr: 1, dc: 0, symbol: '↓', name: 'Down', angle: 180 },
+      { dr: 0, dc: -1, symbol: '←', name: 'Left', angle: 270 }
+    ];
+
+    // SVG Arrow path helper generator
+    function createSvgArrow(angle, color, opacity = 1, scale = 1, isBest = false) {
+      const glowFilter = isBest ? `filter="drop-shadow(0px 0px 4px ${color})"` : '';
+      const strokeWidth = isBest ? 2.5 : 1.8;
+
+      return `
+        <svg viewBox="0 0 24 24" class="w-full h-full pointer-events-none" style="transform: rotate(${angle}deg); opacity: ${opacity}; transition: all 0.15s ease;">
+          <g ${glowFilter}>
+            <line x1="12" y1="19" x2="12" y2="5" stroke="${color}" stroke-width="${strokeWidth * scale}" stroke-linecap="round"/>
+            <polyline points="6,11 12,5 18,11" fill="none" stroke="${color}" stroke-width="${strokeWidth * scale}" stroke-linecap="round" stroke-linejoin="round"/>
+          </g>
+        </svg>
+      `;
+    }
+
+    // --- GRID INITIALIZATION & RENDERING ---
+    function initQTable() {
+      STATE.qTable = [];
+      for (let r = 0; r < STATE.gridSize; r++) {
+        const row = [];
+        for (let c = 0; c < STATE.gridSize; c++) {
+          row.push([0, 0, 0, 0]); // Q-values for Up, Right, Down, Left
+        }
+        STATE.qTable.push(row);
+      }
+    }
+
+    function resetQTableAndStats() {
+      initQTable();
+      STATE.episodes = 0;
+      STATE.currentEpisodeSteps = 0;
+      STATE.currentEpisodeReward = 0;
+      STATE.recentWins = [];
+      STATE.rewardHistory = [];
+      STATE.stepsHistory = [];
+      STATE.agentPos = { ...STATE.startPos };
+      resetCharts();
+      updateStatsUI();
+      renderGrid();
+    }
+
+    function loadPreset(presetName) {
+      pauseSimulation();
+      STATE.grid = Array.from({ length: STATE.gridSize }, () => Array(STATE.gridSize).fill(0));
+      
+      // Default Start & Goal
+      STATE.startPos = { r: 0, c: 0 };
+      STATE.goalPos = { r: STATE.gridSize - 1, c: STATE.gridSize - 1 };
+      STATE.grid[STATE.startPos.r][STATE.startPos.c] = 3;
+      STATE.grid[STATE.goalPos.r][STATE.goalPos.c] = 4;
+
+      if (presetName === 'trap_room') {
+        for (let i = 1; i < STATE.gridSize - 1; i++) {
+          if (i !== Math.floor(STATE.gridSize / 2)) {
+            STATE.grid[i][Math.floor(STATE.gridSize / 3)] = 1; // Wall column
+          }
+          STATE.grid[i][Math.floor((2 * STATE.gridSize) / 3)] = 2; // Trap column
+        }
+      } else if (presetName === 'simple') {
+        const mid = Math.floor(STATE.gridSize / 2);
+        for (let r = 0; r < STATE.gridSize - 2; r++) {
+          STATE.grid[r][mid] = 1;
+        }
+      } else if (presetName === 'labyrinth') {
+        for (let r = 0; r < STATE.gridSize; r++) {
+          for (let c = 0; c < STATE.gridSize; c++) {
+            if ((r + c) % 3 === 1 && (r !== 0 || c !== 0) && (r !== STATE.gridSize - 1 || c !== STATE.gridSize - 1)) {
+              STATE.grid[r][c] = (r + c) % 2 === 0 ? 1 : 2;
+            }
+          }
+        }
+      }
+
+      resetQTableAndStats();
+    }
+
+    function renderGrid() {
+      const container = document.getElementById('grid-container');
+      if (!container) return;
+
+      container.style.gridTemplateColumns = `repeat(${STATE.gridSize}, minmax(0, 1fr))`;
+      container.innerHTML = '';
+
+      // Calculate cell size dynamically for crisp layout
+      const maxContainerSize = Math.min(380, Math.max(260, window.innerWidth > 1024 ? 360 : 300));
+      const cellSize = Math.max(20, Math.floor((maxContainerSize - (STATE.gridSize * 4)) / STATE.gridSize));
+      container.style.width = `${(cellSize * STATE.gridSize) + (STATE.gridSize * 4) + 16}px`;
+
+      for (let r = 0; r < STATE.gridSize; r++) {
+        for (let c = 0; c < STATE.gridSize; c++) {
+          const cell = document.createElement('div');
+          const cellType = STATE.grid[r][c];
+          const isAgent = (r === STATE.agentPos.r && c === STATE.agentPos.c);
+
+          cell.style.width = `${cellSize}px`;
+          cell.style.height = `${cellSize}px`;
+          cell.className = `cell-transition relative flex items-center justify-center rounded-md text-xs font-bold select-none cursor-pointer border box-border ${getCellBorderClass(r, c)}`;
+          cell.style.backgroundColor = getCellBackgroundColor(r, c, cellType);
+
+          // Render Arrow & Policy Overlays (Non-wall & Non-goal cells)
+          if (cellType !== 1 && cellType !== 4 && (STATE.arrowDisplayMode === 'all_q' || STATE.arrowDisplayMode === 'best_glow')) {
+            const qVals = STATE.qTable[r][c];
+            const maxQ = Math.max(...qVals);
+
+            if (maxQ !== 0 || qVals.some(v => v !== 0)) {
+              if (STATE.arrowDisplayMode === 'all_q') {
+                const arrowGrid = document.createElement('div');
+                arrowGrid.className = 'absolute inset-0 grid grid-cols-3 grid-rows-3 p-0.5 pointer-events-none z-0';
+
+                const minQ = Math.min(...qVals);
+                const range = (maxQ - minQ) || 1;
+                const gridPositions = ['col-start-2 row-start-1', 'col-start-3 row-start-2', 'col-start-2 row-start-3', 'col-start-1 row-start-2'];
+
+                for (let a = 0; a < 4; a++) {
+                  const val = qVals[a];
+                  const isBest = (val === maxQ && maxQ > 0);
+                  const norm = Math.max(0.2, (val - minQ) / range);
+                  const color = isBest ? '#fbbf24' : (val > 0 ? '#38bdf8' : (val < 0 ? '#f43f5e' : '#64748b'));
+                  const opacity = isBest ? 1 : Math.max(0.25, norm * 0.8);
+
+                  const arrowWrap = document.createElement('div');
+                  arrowWrap.className = `${gridPositions[a]} flex items-center justify-center p-0.5`;
+                  arrowWrap.innerHTML = createSvgArrow(ACTIONS[a].angle, color, opacity, 0.85, isBest);
+                  arrowGrid.appendChild(arrowWrap);
+                }
+                cell.appendChild(arrowGrid);
+
+              } else if (STATE.arrowDisplayMode === 'best_glow') {
+                const bestAction = getBestAction(r, c);
+                const color = maxQ > 0 ? '#f59e0b' : (maxQ < 0 ? '#f43f5e' : '#94a3b8');
+                const arrowWrap = document.createElement('div');
+                arrowWrap.className = 'absolute inset-2 flex items-center justify-center pointer-events-none z-0';
+                arrowWrap.innerHTML = createSvgArrow(ACTIONS[bestAction].angle, color, maxQ !== 0 ? 0.95 : 0.35, 1.2, maxQ > 0);
+                cell.appendChild(arrowWrap);
+              }
+            }
+          }
+
+          // Icons for Goal, Trap, and Start
+          if (cellType === 4) { // Goal
+            cell.innerHTML = `<i class="fa-solid fa-trophy text-amber-400 text-sm drop-shadow"></i>`;
+          } else if (cellType === 2) { // Trap
+            cell.innerHTML = `<i class="fa-solid fa-skull text-rose-400 text-xs opacity-90"></i>`;
+          }
+
+          if (isAgent) {
+            const agentEl = document.createElement('div');
+            agentEl.className = 'absolute inset-1 rounded-full bg-emerald-500 shadow-lg shadow-emerald-500/50 flex items-center justify-center agent-pulse z-10 border-2 border-white';
+            agentEl.innerHTML = `<i class="fa-solid fa-robot text-slate-900 text-[10px]"></i>`;
+            cell.appendChild(agentEl);
+          }
+
+          cell.onmouseenter = () => inspectCell(r, c);
+          cell.onmousedown = () => handleCellClick(r, c);
+
+          container.appendChild(cell);
+        }
+      }
+
+      drawPolicyPathOverlay(cellSize);
+    }
+
+    function drawPolicyPathOverlay(cellSize) {
+      const canvas = document.getElementById('path-canvas');
+      const container = document.getElementById('grid-container');
+
+      if (!canvas || !container) return;
+
+      const width = container.offsetWidth;
+      const height = container.offsetHeight;
+
+      canvas.width = width;
+      canvas.height = height;
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, width, height);
+
+      if (STATE.arrowDisplayMode !== 'path_only' && STATE.arrowDisplayMode !== 'best_glow') return;
+
+      let currR = STATE.startPos.r;
+      let currC = STATE.startPos.c;
+      const visited = new Set();
+      const pathPoints = [];
+
+      const getCenter = (r, c) => {
+        const padding = 8;
+        const gap = 4;
+        const x = padding + c * (cellSize + gap) + cellSize / 2;
+        const y = padding + r * (cellSize + gap) + cellSize / 2;
+        return { x, y };
+      };
+
+      pathPoints.push(getCenter(currR, currC));
+
+      let maxSteps = STATE.gridSize * STATE.gridSize;
+      while (maxSteps-- > 0) {
+        const key = `${currR},${currC}`;
+        if (visited.has(key)) break;
+        visited.add(key);
+
+        if (currR === STATE.goalPos.r && currC === STATE.goalPos.c) break;
+        if (STATE.grid[currR][currC] === 1 || STATE.grid[currR][currC] === 2) break;
+
+        const bestAction = getBestAction(currR, currC);
+        const maxQ = Math.max(...STATE.qTable[currR][currC]);
+        if (maxQ === 0) break;
+
+        const dir = ACTIONS[bestAction];
+        const nextR = currR + dir.dr;
+        const nextC = currC + dir.dc;
+
+        if (nextR < 0 || nextR >= STATE.gridSize || nextC < 0 || nextC >= STATE.gridSize) break;
+
+        currR = nextR;
+        currC = nextC;
+        pathPoints.push(getCenter(currR, currC));
+      }
+
+      if (pathPoints.length > 1) {
+        ctx.beginPath();
+        ctx.moveTo(pathPoints[0].x, pathPoints[0].y);
+        for (let i = 1; i < pathPoints.length; i++) {
+          ctx.lineTo(pathPoints[i].x, pathPoints[i].y);
+        }
+        ctx.strokeStyle = '#34d399';
+        ctx.lineWidth = 3.5;
+        ctx.lineCap = 'round';
+        ctx.lineJoin = 'round';
+        ctx.setLineDash([6, 4]);
+        ctx.stroke();
+
+        for (let i = 0; i < pathPoints.length; i++) {
+          ctx.beginPath();
+          ctx.arc(pathPoints[i].x, pathPoints[i].y, 3, 0, Math.PI * 2);
+          ctx.fillStyle = '#6ee7b7';
+          ctx.fill();
+        }
+      }
+    }
+
+    function getCellBackgroundColor(r, c, type) {
+      if (type === 1) return '#1e293b'; // Wall
+      if (type === 2) return '#451a03'; // Trap
+      if (type === 4) return '#064e3b'; // Goal
+
+      if (STATE.showHeatmap) {
+        const maxQ = Math.max(...STATE.qTable[r][c]);
+        if (maxQ > 0) {
+          const intensity = Math.min(1, maxQ / STATE.rewards.goal);
+          return `rgba(99, 102, 241, ${0.15 + intensity * 0.65})`;
+        } else if (maxQ < 0) {
+          const intensity = Math.min(1, Math.abs(maxQ) / Math.abs(STATE.rewards.trap));
+          return `rgba(225, 29, 72, ${0.15 + intensity * 0.5})`;
+        }
+      }
+
+      return '#0f172a';
+    }
+
+    function getCellBorderClass(r, c) {
+      if (r === STATE.startPos.r && c === STATE.startPos.c) return 'border-emerald-500/60';
+      if (r === STATE.goalPos.r && c === STATE.goalPos.c) return 'border-amber-400/80';
+      return 'border-slate-800 hover:border-slate-600';
+    }
+
+    function handleCellClick(r, c) {
+      const tool = STATE.activeTool;
+      if (tool === 'start') {
+        STATE.grid[STATE.startPos.r][STATE.startPos.c] = 0;
+        STATE.startPos = { r, c };
+        STATE.agentPos = { r, c };
+        STATE.grid[r][c] = 3;
+      } else if (tool === 'goal') {
+        STATE.grid[STATE.goalPos.r][STATE.goalPos.c] = 0;
+        STATE.goalPos = { r, c };
+        STATE.grid[r][c] = 4;
+      } else if (tool === 'wall') {
+        if (STATE.grid[r][c] === 0) STATE.grid[r][c] = 1;
+        else if (STATE.grid[r][c] === 1) STATE.grid[r][c] = 0;
+      } else if (tool === 'trap') {
+        if (STATE.grid[r][c] === 0) STATE.grid[r][c] = 2;
+        else if (STATE.grid[r][c] === 2) STATE.grid[r][c] = 0;
+      }
+      renderGrid();
+    }
+
+    function inspectCell(r, c) {
+      document.getElementById('inspect-coord').innerText = `(${r}, ${c})`;
+      const q = STATE.qTable[r][c];
+      const qBox = document.getElementById('inspect-q-values');
+      qBox.innerHTML = `
+        <span class="text-sky-400">↑ ${q[0].toFixed(2)}</span>
+        <span class="text-emerald-400">→ ${q[1].toFixed(2)}</span>
+        <span class="text-amber-400">↓ ${q[2].toFixed(2)}</span>
+        <span class="text-rose-400">← ${q[3].toFixed(2)}</span>
+      `;
+    }
+
+    // --- REINFORCEMENT LEARNING LOGIC ---
+    function getBestAction(r, c) {
+      const qValues = STATE.qTable[r][c];
+      let maxVal = -Infinity;
+      let bestActions = [];
+
+      for (let a = 0; a < 4; a++) {
+        if (qValues[a] > maxVal) {
+          maxVal = qValues[a];
+          bestActions = [a];
+        } else if (qValues[a] === maxVal) {
+          bestActions.push(a);
+        }
+      }
+      return bestActions[Math.floor(Math.random() * bestActions.length)];
+    }
+
+    function chooseEpsilonGreedyAction(r, c) {
+      if (Math.random() < STATE.epsilon) {
+        return Math.floor(Math.random() * 4);
+      }
+      return getBestAction(r, c);
+    }
+
+    function stepEnvironment(action) {
+      const dir = ACTIONS[action];
+      let nextR = STATE.agentPos.r + dir.dr;
+      let nextC = STATE.agentPos.c + dir.dc;
+
+      if (
+        nextR < 0 || nextR >= STATE.gridSize ||
+        nextC < 0 || nextC >= STATE.gridSize ||
+        STATE.grid[nextR][nextC] === 1
+      ) {
+        nextR = STATE.agentPos.r;
+        nextC = STATE.agentPos.c;
+      }
+
+      const cellType = STATE.grid[nextR][nextC];
+      let reward = STATE.rewards.step;
+      let isDone = false;
+
+      if (cellType === 4) {
+        reward = STATE.rewards.goal;
+        isDone = true;
+      } else if (cellType === 2) {
+        reward = STATE.rewards.trap;
+        isDone = true;
+      }
+
+      return { nextR, nextC, reward, isDone };
+    }
+
+    function runStep() {
+      const { r, c } = STATE.agentPos;
+      const action = chooseEpsilonGreedyAction(r, c);
+      const { nextR, nextC, reward, isDone } = stepEnvironment(action);
+
+      if (STATE.algorithm === 'qlearning') {
+        const maxNextQ = Math.max(...STATE.qTable[nextR][nextC]);
+        const oldQ = STATE.qTable[r][c][action];
+        STATE.qTable[r][c][action] = oldQ + STATE.alpha * (reward + STATE.gamma * maxNextQ - oldQ);
+      } else if (STATE.algorithm === 'sarsa') {
+        const nextAction = chooseEpsilonGreedyAction(nextR, nextC);
+        const nextQ = STATE.qTable[nextR][nextC][nextAction];
+        const oldQ = STATE.qTable[r][c][action];
+        STATE.qTable[r][c][action] = oldQ + STATE.alpha * (reward + STATE.gamma * nextQ - oldQ);
+      }
+
+      STATE.agentPos = { r: nextR, c: nextC };
+      STATE.currentEpisodeSteps++;
+      STATE.currentEpisodeReward += reward;
+
+      const maxStepsAllowed = STATE.gridSize * STATE.gridSize * 3;
+
+      if (isDone || STATE.currentEpisodeSteps >= maxStepsAllowed) {
+        const won = (STATE.grid[nextR][nextC] === 4);
+        finishEpisode(won);
+      }
+
+      renderGrid();
+      updateStatsUI();
+    }
+
+    function finishEpisode(won) {
+      STATE.episodes++;
+      STATE.recentWins.push(won ? 1 : 0);
+      if (STATE.recentWins.length > 50) STATE.recentWins.shift();
+
+      STATE.rewardHistory.push(STATE.currentEpisodeReward);
+      STATE.stepsHistory.push(STATE.currentEpisodeSteps);
+
+      if (STATE.decayEnabled && STATE.epsilon > 0.01) {
+        STATE.epsilon = Math.max(0.01, STATE.epsilon * 0.995);
+        document.getElementById('param-epsilon').value = STATE.epsilon.toFixed(2);
+        document.getElementById('val-epsilon').innerText = STATE.epsilon.toFixed(2);
+      }
+
+      updateCharts();
+
+      STATE.agentPos = { ...STATE.startPos };
+      STATE.currentEpisodeSteps = 0;
+      STATE.currentEpisodeReward = 0;
+    }
+
+    function fastTrain(episodesCount = 100) {
+      const wasRunning = STATE.isRunning;
+      pauseSimulation();
+
+      for (let i = 0; i < episodesCount; i++) {
+        let done = false;
+        let safetyCounter = 0;
+        const maxStepsAllowed = STATE.gridSize * STATE.gridSize * 3;
+
+        while (!done && safetyCounter < maxStepsAllowed) {
+          const { r, c } = STATE.agentPos;
+          const action = chooseEpsilonGreedyAction(r, c);
+          const { nextR, nextC, reward, isDone } = stepEnvironment(action);
+
+          const maxNextQ = Math.max(...STATE.qTable[nextR][nextC]);
+          const oldQ = STATE.qTable[r][c][action];
+          STATE.qTable[r][c][action] = oldQ + STATE.alpha * (reward + STATE.gamma * maxNextQ - oldQ);
+
+          STATE.agentPos = { r: nextR, c: nextC };
+          STATE.currentEpisodeSteps++;
+          STATE.currentEpisodeReward += reward;
+          safetyCounter++;
+
+          if (isDone) done = true;
+        }
+
+        const won = (STATE.grid[STATE.agentPos.r][STATE.agentPos.c] === 4);
+        finishEpisode(won);
+      }
+
+      renderGrid();
+      updateStatsUI();
+
+      if (wasRunning) startSimulation();
+    }
+
+    function startSimulation() {
+      if (STATE.isRunning) return;
+      STATE.isRunning = true;
+      document.getElementById('icon-play').className = 'fa-solid fa-pause';
+      document.getElementById('text-play').innerText = 'Pause';
+      
+      STATE.intervalId = setInterval(() => {
+        runStep();
+      }, STATE.speedMs);
+    }
+
+    function pauseSimulation() {
+      STATE.isRunning = false;
+      document.getElementById('icon-play').className = 'fa-solid fa-play';
+      document.getElementById('text-play').innerText = 'Train';
+      if (STATE.intervalId) {
+        clearInterval(STATE.intervalId);
+        STATE.intervalId = null;
+      }
+    }
+
+    function updateStatsUI() {
+      document.getElementById('stat-episodes').innerText = STATE.episodes;
+      document.getElementById('stat-steps').innerText = STATE.currentEpisodeSteps;
+      document.getElementById('stat-reward').innerText = STATE.currentEpisodeReward.toFixed(1);
+
+      if (STATE.recentWins.length > 0) {
+        const sum = STATE.recentWins.reduce((a, b) => a + b, 0);
+        const winrate = Math.round((sum / STATE.recentWins.length) * 100);
+        document.getElementById('stat-winrate').innerText = `${winrate}%`;
+      } else {
+        document.getElementById('stat-winrate').innerText = `0%`;
+      }
+    }
+
+    function initCharts() {
+      const chartConfigBase = {
+        type: 'line',
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: false,
+          plugins: { legend: { display: false } },
+          scales: {
+            x: { display: false },
+            y: {
+              grid: { color: '#334155' },
+              ticks: { color: '#94a3b8', font: { size: 10 } }
+            }
+          }
+        }
+      };
+
+      const ctxReward = document.getElementById('chart-rewards').getContext('2d');
+      chartRewardsInstance = new Chart(ctxReward, {
+        ...chartConfigBase,
+        data: {
+          labels: [],
+          datasets: [{
+            data: [],
+            borderColor: '#f59e0b',
+            borderWidth: 1.5,
+            pointRadius: 0,
+            tension: 0.1
+          }]
+        },
+        options: {
+          ...chartConfigBase.options,
+          plugins: {
+            title: { display: true, text: 'Reward per Episode', color: '#94a3b8', font: { size: 11 } }
+          }
+        }
+      });
+
+      const ctxSteps = document.getElementById('chart-steps').getContext('2d');
+      chartStepsInstance = new Chart(ctxSteps, {
+        ...chartConfigBase,
+        data: {
+          labels: [],
+          datasets: [{
+            data: [],
+            borderColor: '#6366f1',
+            borderWidth: 1.5,
+            pointRadius: 0,
+            tension: 0.1
+          }]
+        },
+        options: {
+          ...chartConfigBase.options,
+          plugins: {
+            title: { display: true, text: 'Steps to Complete', color: '#94a3b8', font: { size: 11 } }
+          }
+        }
+      });
+    }
+
+    function updateCharts() {
+      if (!chartRewardsInstance || !chartStepsInstance) return;
+
+      const labels = STATE.rewardHistory.map((_, i) => i + 1);
+
+      chartRewardsInstance.data.labels = labels;
+      chartRewardsInstance.data.datasets[0].data = STATE.rewardHistory;
+      chartRewardsInstance.update();
+
+      chartStepsInstance.data.labels = labels;
+      chartStepsInstance.data.datasets[0].data = STATE.stepsHistory;
+      chartStepsInstance.update();
+    }
+
+    function resetCharts() {
+      if (chartRewardsInstance && chartStepsInstance) {
+        chartRewardsInstance.data.labels = [];
+        chartRewardsInstance.data.datasets[0].data = [];
+        chartRewardsInstance.update();
+
+        chartStepsInstance.data.labels = [];
+        chartStepsInstance.data.datasets[0].data = [];
+        chartStepsInstance.update();
+      }
+    }
+
+    function setupEventListeners() {
+      document.getElementById('btn-play').addEventListener('click', () => {
+        if (STATE.isRunning) pauseSimulation();
+        else startSimulation();
+      });
+
+      document.getElementById('btn-step').addEventListener('click', () => {
+        pauseSimulation();
+        runStep();
+      });
+
+      document.getElementById('btn-fast').addEventListener('click', () => {
+        fastTrain(100);
+      });
+
+      document.getElementById('btn-reset-q').addEventListener('click', () => {
+        pauseSimulation();
+        resetQTableAndStats();
+      });
+
+      document.getElementById('btn-clear-board').addEventListener('click', () => {
+        loadPreset('empty');
+      });
+
+      document.getElementById('grid-size').addEventListener('change', (e) => {
+        STATE.gridSize = parseInt(e.target.value);
+        loadPreset('simple');
+      });
+
+      document.getElementById('preset-select').addEventListener('change', (e) => {
+        loadPreset(e.target.value);
+      });
+
+      document.querySelectorAll('.tool-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          document.querySelectorAll('.tool-btn').forEach(b => {
+            b.classList.remove('bg-slate-800', 'border', 'border-emerald-500/30');
+          });
+          const target = e.currentTarget;
+          target.classList.add('bg-slate-800', 'border', 'border-emerald-500/30');
+          STATE.activeTool = target.dataset.tool;
+        });
+      });
+
+      document.getElementById('algorithm-select').addEventListener('change', (e) => {
+        STATE.algorithm = e.target.value;
+      });
+
+      document.getElementById('arrow-display-mode').addEventListener('change', (e) => {
+        STATE.arrowDisplayMode = e.target.value;
+        renderGrid();
+      });
+
+      document.getElementById('view-mode-heatmap').addEventListener('click', () => {
+        STATE.showHeatmap = !STATE.showHeatmap;
+        const btn = document.getElementById('view-mode-heatmap');
+        if (STATE.showHeatmap) {
+          btn.className = 'px-2 py-1 rounded text-white bg-amber-600 font-medium transition shadow';
+        } else {
+          btn.className = 'px-2 py-1 rounded text-slate-400 hover:text-slate-200 font-medium transition';
+        }
+        renderGrid();
+      });
+
+      document.getElementById('param-alpha').addEventListener('input', (e) => {
+        STATE.alpha = parseFloat(e.target.value);
+        document.getElementById('val-alpha').innerText = STATE.alpha.toFixed(2);
+      });
+
+      document.getElementById('param-gamma').addEventListener('input', (e) => {
+        STATE.gamma = parseFloat(e.target.value);
+        document.getElementById('val-gamma').innerText = STATE.gamma.toFixed(2);
+      });
+
+      document.getElementById('param-epsilon').addEventListener('input', (e) => {
+        STATE.epsilon = parseFloat(e.target.value);
+        document.getElementById('val-epsilon').innerText = STATE.epsilon.toFixed(2);
+      });
+
+      document.getElementById('param-decay').addEventListener('change', (e) => {
+        STATE.decayEnabled = e.target.checked;
+      });
+
+      document.getElementById('param-speed').addEventListener('input', (e) => {
+        const val = parseInt(e.target.value);
+        STATE.speedMs = 105 - val;
+        document.getElementById('val-speed').innerText = `${STATE.speedMs}ms`;
+        if (STATE.isRunning) {
+          pauseSimulation();
+          startSimulation();
+        }
+      });
+
+      // Rewards panel toggle
+      document.getElementById('toggle-rewards').addEventListener('click', () => {
+        const panel = document.getElementById('rewards-panel');
+        const chevron = document.getElementById('rewards-chevron');
+        panel.classList.toggle('hidden');
+        chevron.classList.toggle('rotate-180');
+      });
+
+      document.getElementById('reward-goal').addEventListener('change', (e) => {
+        STATE.rewards.goal = parseFloat(e.target.value) || 10;
+      });
+      document.getElementById('reward-step').addEventListener('change', (e) => {
+        STATE.rewards.step = parseFloat(e.target.value) || -0.1;
+      });
+      document.getElementById('reward-trap').addEventListener('change', (e) => {
+        STATE.rewards.trap = parseFloat(e.target.value) || -10;
+      });
+
+      // Guide Modal
+      const modal = document.getElementById('guide-modal');
+      document.getElementById('btn-guide').addEventListener('click', () => modal.classList.remove('hidden'));
+      document.getElementById('btn-close-modal').addEventListener('click', () => modal.classList.add('hidden'));
+      document.getElementById('btn-modal-gotit').addEventListener('click', () => modal.classList.add('hidden'));
+
+      window.addEventListener('resize', () => {
+        renderGrid();
+      });
+    }
+
+    // --- INITIALIZATION ---
+    window.onload = function() {
+      initCharts();
+      setupEventListeners();
+      loadPreset('trap_room');
+    };
+  </script>
+</body>
+</html>
